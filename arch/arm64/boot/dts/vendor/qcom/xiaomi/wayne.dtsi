@@ -24,3 +24,15 @@
 		};
 	};
 };
+
+&soc {
+	gpio_keys {
+		camera_focus {
+			status = "disabled";
+		};
+
+		camera_snapshot {
+			status = "disabled";
+		};
+	};
+};
