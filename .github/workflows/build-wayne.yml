@@ -1,0 +1,55 @@
+name: Build wayne kernel
+
+on:
+  push:
+    branches: [wayne-seccomp]
+    paths:
+      - '.github/workflows/build-wayne.yml'
+      - 'arch/arm64/boot/dts/vendor/qcom/xiaomi/wayne.dtsi'
+      - 'arch/arm64/configs/vendor/wayne-oss-perf_defconfig'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    env:
+      KBUILD_BUILD_USER: SomeoneHX
+      KBUILD_BUILD_HOST: Github-Action
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex libelf-dev libssl-dev openssl zip unzip cpio python3 perl
+      - name: Toolchain
+        run: |
+          mkdir -p "$RUNNER_TEMP/toolchain" "$RUNNER_TEMP/gcc64" "$RUNNER_TEMP/gcc32"
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master-kernel-build-2022/clang-r450784e.tar.gz" | tar -xz -C "$RUNNER_TEMP/toolchain"
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz" | tar -xz -C "$RUNNER_TEMP/gcc64"
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz" | tar -xz -C "$RUNNER_TEMP/gcc32"
+          echo "$RUNNER_TEMP/toolchain/bin" >> "$GITHUB_PATH"
+      - name: KernelSU
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
+      - name: Build
+        run: |
+          COMMON="ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld CROSS_COMPILE=$RUNNER_TEMP/gcc64/bin/aarch64-linux-android- CROSS_COMPILE_ARM32=$RUNNER_TEMP/gcc32/bin/arm-linux-androideabi-"
+          make -j$(nproc) O=out $COMMON vendor/wayne-oss-perf_defconfig
+          grep -q '^CONFIG_SECCOMP=y$' out/.config
+          grep -q '^CONFIG_SECCOMP_FILTER=y$' out/.config
+          make -j$(nproc) O=out $COMMON
+          grep -E ' (__secure_computing|__arm64_sys_seccomp|seccomp_check_filter)$' out/System.map
+          test -f out/arch/arm64/boot/Image
+          test -f out/arch/arm64/boot/Image.gz-dtb
+          cp out/arch/arm64/boot/Image Image
+          cp out/arch/arm64/boot/Image.gz-dtb Image.gz-dtb
+          cp out/.config build.config
+          cp out/System.map System.map
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wayne-seccomp
+          path: |
+            Image
+            Image.gz-dtb
+            build.config
+            System.map
